@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flask Module Dependency Graph</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #1a0a0f;
+      color: #f8e8ee;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    header {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      padding: 14px 24px;
+      background: linear-gradient(90deg, #3d0a1a 0%, #1a0a0f 100%);
+      border-bottom: 2px solid #e91e8c;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #ff6eb4;
+      letter-spacing: 0.02em;
+    }
+
+    header p {
+      font-size: 0.78rem;
+      color: #cc7a9a;
+    }
+
+    #controls {
+      margin-left: auto;
+      display: flex;
+      gap: 8px;
+    }
+
+    button {
+      background: #3d0a1a;
+      border: 1px solid #e91e8c;
+      color: #ff6eb4;
+      padding: 5px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.78rem;
+      transition: background 0.15s;
+    }
+
+    button:hover { background: #5c1230; }
+
+    svg {
+      position: absolute;
+      top: 56px; left: 0; right: 0; bottom: 0;
+      width: 100%;
+      height: calc(100vh - 56px);
+    }
+
+    /* Links */
+    .link {
+      stroke: #7a2a50;
+      stroke-width: 1.5;
+      stroke-opacity: 0.6;
+      fill: none;
+      marker-end: url(#arrowhead);
+    }
+
+    .link.highlighted {
+      stroke: #ff6eb4;
+      stroke-opacity: 1;
+      stroke-width: 2.5;
+    }
+
+    /* Arrow marker */
+    #arrowhead path { fill: #7a2a50; }
+    #arrowhead-hi path { fill: #ff6eb4; }
+
+    /* Nodes */
+    .node circle {
+      stroke-width: 2;
+      cursor: grab;
+      transition: filter 0.15s;
+    }
+    .node circle:active { cursor: grabbing; }
+    .node circle:hover { filter: brightness(1.35); }
+
+    .node.dimmed circle { opacity: 0.2; }
+    .node.dimmed text { opacity: 0.15; }
+
+    .node text {
+      font-size: 11px;
+      font-weight: 600;
+      fill: #f8e8ee;
+      pointer-events: none;
+      text-anchor: middle;
+      dominant-baseline: central;
+      text-shadow: 0 1px 4px #000;
+    }
+
+    /* Tooltip */
+    #tooltip {
+      position: absolute;
+      background: #2b0915;
+      border: 1.5px solid #e91e8c;
+      border-radius: 10px;
+      padding: 12px 16px;
+      max-width: 280px;
+      font-size: 0.82rem;
+      line-height: 1.5;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s;
+      z-index: 100;
+      box-shadow: 0 4px 20px rgba(233,30,140,0.25);
+    }
+
+    #tooltip.visible { opacity: 1; }
+
+    #tooltip .mod-name {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #ff6eb4;
+      margin-bottom: 4px;
+    }
+
+    #tooltip .mod-path {
+      font-size: 0.72rem;
+      color: #cc7a9a;
+      font-family: monospace;
+      margin-bottom: 8px;
+    }
+
+    #tooltip .mod-desc {
+      color: #f0d0de;
+    }
+
+    /* Legend */
+    #legend {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      background: rgba(43,9,21,0.92);
+      border: 1.5px solid #7a2a50;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 0.78rem;
+      z-index: 10;
+    }
+
+    #legend h3 {
+      color: #ff6eb4;
+      font-size: 0.82rem;
+      margin-bottom: 8px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1.5px solid rgba(255,255,255,0.2);
+    }
+
+    .legend-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #3d1a28;
+    }
+
+    .legend-link-sample {
+      width: 30px;
+      height: 1.5px;
+      background: #7a2a50;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Flask 3.2 — Module Dependency Graph</h1>
+    <p>Hover a node to explore relationships. Drag to rearrange. Scroll to zoom.</p>
+  </div>
+  <div id="controls">
+    <button id="btn-reset">Reset Zoom</button>
+    <button id="btn-restart">Resimulate</button>
+  </div>
+</header>
+
+<div id="tooltip"></div>
+<svg id="graph"></svg>
+
+<div id="legend">
+  <h3>Categories</h3>
+  <div class="legend-item"><div class="legend-dot" style="background:#e91e8c"></div>Core App</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#9c27b0"></div>Context &amp; Globals</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#ff7043"></div>HTTP Layer</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#00bcd4"></div>Extensibility</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#4caf50"></div>Dev Tooling</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#ffb300"></div>Support / Utils</div>
+  <div class="legend-line">
+    <div class="legend-link-sample"></div>
+    <span style="color:#cc7a9a">imports from</span>
+  </div>
+</div>
+
+<script>
+// ─── DATA ────────────────────────────────────────────────────────────────────
+
+const nodes = [
+  {
+    id: "app",
+    label: "app.py",
+    category: "core",
+    path: "src/flask/app.py",
+    desc: "The Flask class — WSGI entry point. Owns wsgi_app(), full_dispatch_request(), and the application lifecycle. Inherits from sansio/app.py (App) which holds url_map and view_functions.",
+    r: 36
+  },
+  {
+    id: "sansio_app",
+    label: "sansio/app",
+    category: "core",
+    path: "src/flask/sansio/app.py",
+    desc: "IO-agnostic App base class. Holds url_map, view_functions, error_handler_spec. Inherits from Scaffold. Designed so ASGI frameworks (e.g. Quart) can reuse without WSGI machinery.",
+    r: 28
+  },
+  {
+    id: "sansio_scaffold",
+    label: "sansio/scaffold",
+    category: "core",
+    path: "src/flask/sansio/scaffold.py",
+    desc: "Shared base for Flask and Blueprint. Owns all registration decorators: @route, @errorhandler, @before_request, @after_request, @template_filter. Enforces @setupmethod guard.",
+    r: 24
+  },
+  {
+    id: "ctx",
+    label: "ctx.py",
+    category: "context",
+    path: "src/flask/ctx.py",
+    desc: "AppContext: pushed at request start, popped at end. Carries app, request, session, and g. In 3.2 the old RequestContext was merged into AppContext. Also provides after_this_request() and copy_current_request_context().",
+    r: 28
+  },
+  {
+    id: "globals",
+    label: "globals.py",
+    category: "context",
+    path: "src/flask/globals.py",
+    desc: "Exposes current_app, g, request, session, and app_ctx as LocalProxy objects backed by contextvars.ContextVar. These are only valid inside a pushed AppContext.",
+    r: 26
+  },
+  {
+    id: "wrappers",
+    label: "wrappers.py\n(Request/Response)",
+    category: "http",
+    path: "src/flask/wrappers.py",
+    desc: "Flask's Request and Response classes, extending Werkzeug. Adds url_rule and view_args to Request. JSON parsing delegates to the app's JSONProvider.",
+    r: 26
+  },
+  {
+    id: "sessions",
+    label: "sessions.py",
+    category: "http",
+    path: "src/flask/sessions.py",
+    desc: "SessionInterface ABC and the default SecureCookieSession implementation. Signs session cookies with itsdangerous. Custom session backends implement SessionInterface.",
+    r: 24
+  },
+  {
+    id: "blueprints",
+    label: "blueprints.py",
+    category: "extensibility",
+    path: "src/flask/blueprints.py",
+    desc: "Blueprint: a reusable group of routes, error handlers, and hooks. Registered on an app via app.register_blueprint(). Inherits from sansio/blueprints.py which inherits Scaffold.",
+    r: 28
+  },
+  {
+    id: "sansio_blueprints",
+    label: "sansio/blueprints",
+    category: "extensibility",
+    path: "src/flask/sansio/blueprints.py",
+    desc: "IO-agnostic Blueprint base. Holds BlueprintSetupState logic used during app.register_blueprint(). Inherits Scaffold.",
+    r: 20
+  },
+  {
+    id: "cli",
+    label: "cli.py",
+    category: "tooling",
+    path: "src/flask/cli.py",
+    desc: "Implements `flask run` and `flask shell` via Click. Provides AppGroup so blueprints can attach CLI sub-commands. Discovers the app via FLASK_APP env var.",
+    r: 24
+  },
+  {
+    id: "testing",
+    label: "testing.py",
+    category: "tooling",
+    path: "src/flask/testing.py",
+    desc: "FlaskClient (test HTTP client), FlaskCliRunner (test CLI runner), and EnvironBuilder. Used in pytest suites to make requests without a real server.",
+    r: 22
+  },
+  {
+    id: "helpers",
+    label: "helpers.py",
+    category: "utils",
+    path: "src/flask/helpers.py",
+    desc: "Public utility functions: url_for(), redirect(), send_file(), flash(), stream_with_context(), get_flashed_messages(). All rely on current request/app context via globals.",
+    r: 24
+  },
+  {
+    id: "signals",
+    label: "signals.py",
+    category: "utils",
+    path: "src/flask/signals.py",
+    desc: "Blinker signals: request_started, request_finished, request_tearing_down, got_request_exception, appcontext_pushed, appcontext_popped, appcontext_tearing_down, before_render_template, template_rendered, message_flashed.",
+    r: 22
+  },
+  {
+    id: "templating",
+    label: "templating.py",
+    category: "utils",
+    path: "src/flask/templating.py",
+    desc: "DispatchingJinjaLoader: searches the app's template folder then all registered blueprints. Also implements render_template() and render_template_string(), which fire before/after signals.",
+    r: 22
+  },
+  {
+    id: "json",
+    label: "json/",
+    category: "utils",
+    path: "src/flask/json/",
+    desc: "JSONProvider ABC + DefaultJSONProvider. Tagged JSON serialization for session cookies (json/tag.py). jsonify() helper. Apps can swap providers via app.json_provider_class.",
+    r: 20
+  },
+  {
+    id: "config",
+    label: "config.py",
+    category: "utils",
+    path: "src/flask/config.py",
+    desc: "Config dict subclass. Only stores fully-uppercase keys. Loaders: from_object(), from_pyfile(), from_envvar(), from_mapping(), from_prefixed_env(). Used by app.config.",
+    r: 20
+  }
+];
+
+// Directed edges: source imports from target
+const links = [
+  // app.py imports
+  { source: "app", target: "ctx" },
+  { source: "app", target: "globals" },
+  { source: "app", target: "helpers" },
+  { source: "app", target: "sansio_app" },
+  { source: "app", target: "sessions" },
+  { source: "app", target: "signals" },
+  { source: "app", target: "templating" },
+  { source: "app", target: "wrappers" },
+  { source: "app", target: "cli" },
+  // sansio/app imports
+  { source: "sansio_app", target: "sansio_scaffold" },
+  // ctx.py imports
+  { source: "ctx", target: "globals" },
+  { source: "ctx", target: "helpers" },
+  { source: "ctx", target: "signals" },
+  // helpers.py imports
+  { source: "helpers", target: "globals" },
+  { source: "helpers", target: "signals" },
+  // wrappers.py imports
+  { source: "wrappers", target: "json" },
+  { source: "wrappers", target: "globals" },
+  { source: "wrappers", target: "helpers" },
+  // sessions.py imports
+  { source: "sessions", target: "json" },
+  // blueprints.py imports
+  { source: "blueprints", target: "cli" },
+  { source: "blueprints", target: "globals" },
+  { source: "blueprints", target: "helpers" },
+  { source: "blueprints", target: "sansio_blueprints" },
+  // sansio/blueprints imports
+  { source: "sansio_blueprints", target: "sansio_scaffold" },
+  // cli.py imports
+  { source: "cli", target: "globals" },
+  { source: "cli", target: "helpers" },
+  // testing.py imports
+  { source: "testing", target: "cli" },
+  { source: "testing", target: "sessions" },
+  // templating.py imports
+  { source: "templating", target: "ctx" },
+  { source: "templating", target: "globals" },
+  { source: "templating", target: "helpers" },
+  { source: "templating", target: "signals" },
+];
+
+// ─── COLORS ──────────────────────────────────────────────────────────────────
+
+const categoryColor = {
+  core:          "#e91e8c",
+  context:       "#9c27b0",
+  http:          "#ff7043",
+  extensibility: "#00bcd4",
+  tooling:       "#4caf50",
+  utils:         "#ffb300",
+};
+
+function nodeColor(d) { return categoryColor[d.category] || "#888"; }
+
+// ─── SVG SETUP ───────────────────────────────────────────────────────────────
+
+const svg = d3.select("#graph");
+// Use window dimensions directly — clientWidth/Height can be 0 before first paint
+const W = window.innerWidth;
+const H = window.innerHeight - 56; // subtract header height
+
+// Pre-seed node positions around the viewport center so nothing starts at (0,0)
+nodes.forEach(n => {
+  n.x = W / 2 + (Math.random() - 0.5) * 300;
+  n.y = H / 2 + (Math.random() - 0.5) * 300;
+});
+
+const defs = svg.append("defs");
+
+// Arrow markers
+function makeMarker(id, color) {
+  defs.append("marker")
+    .attr("id", id)
+    .attr("viewBox", "0 -4 8 8")
+    .attr("refX", 8)
+    .attr("refY", 0)
+    .attr("markerWidth", 6)
+    .attr("markerHeight", 6)
+    .attr("orient", "auto")
+    .append("path")
+    .attr("d", "M0,-4L8,0L0,4")
+    .attr("fill", color);
+}
+
+makeMarker("arrow-normal", "#7a2a50");
+makeMarker("arrow-hi",     "#ff6eb4");
+
+const g = svg.append("g").attr("class", "root");
+
+// Zoom
+const zoom = d3.zoom()
+  .scaleExtent([0.2, 4])
+  .on("zoom", e => g.attr("transform", e.transform));
+
+svg.call(zoom);
+
+document.getElementById("btn-reset").onclick = () => {
+  // zoomIdentity = no transform — correct since nodes are in screen coordinates
+  svg.transition().duration(600).call(zoom.transform, d3.zoomIdentity);
+};
+
+// ─── SIMULATION ──────────────────────────────────────────────────────────────
+
+const simulation = d3.forceSimulation(nodes)
+  .force("link", d3.forceLink(links).id(d => d.id).distance(d => {
+    // longer distance for heavy nodes
+    return 100 + (d.source.r || 20) + (d.target.r || 20);
+  }).strength(0.4))
+  .force("charge", d3.forceManyBody().strength(-600))
+  .force("center", d3.forceCenter(W / 2, H / 2))
+  .force("collision", d3.forceCollide().radius(d => d.r + 18));
+
+document.getElementById("btn-restart").onclick = () => {
+  simulation.alpha(0.8).restart();
+};
+
+// ─── RENDER LINKS ────────────────────────────────────────────────────────────
+
+const linkSel = g.append("g").attr("class", "links")
+  .selectAll("line")
+  .data(links)
+  .join("line")
+  .attr("class", "link")
+  .attr("marker-end", "url(#arrow-normal)");
+
+// ─── RENDER NODES ────────────────────────────────────────────────────────────
+
+const nodeSel = g.append("g").attr("class", "nodes")
+  .selectAll(".node")
+  .data(nodes)
+  .join("g")
+  .attr("class", "node")
+  .call(d3.drag()
+    .on("start", dragstarted)
+    .on("drag",  dragged)
+    .on("end",   dragended));
+
+nodeSel.append("circle")
+  .attr("r", d => d.r)
+  .attr("fill", d => nodeColor(d))
+  .attr("fill-opacity", 0.85)
+  .attr("stroke", d => d3.color(nodeColor(d)).brighter(0.8))
+  .attr("stroke-width", 2);
+
+// Split label on \n for two-line text
+nodeSel.each(function(d) {
+  const lines = d.label.split("\n");
+  const el = d3.select(this);
+  if (lines.length === 1) {
+    el.append("text").text(d.label);
+  } else {
+    lines.forEach((line, i) => {
+      el.append("text")
+        .attr("dy", `${(i - (lines.length - 1) / 2) * 13}px`)
+        .text(line);
+    });
+  }
+});
+
+// ─── TOOLTIP ─────────────────────────────────────────────────────────────────
+
+const tooltip = document.getElementById("tooltip");
+
+nodeSel
+  .on("mouseover", function(event, d) {
+    // dim all nodes, highlight neighbors
+    const neighborIds = new Set();
+    links.forEach(l => {
+      const sid = typeof l.source === "object" ? l.source.id : l.source;
+      const tid = typeof l.target === "object" ? l.target.id : l.target;
+      if (sid === d.id) neighborIds.add(tid);
+      if (tid === d.id) neighborIds.add(sid);
+    });
+    neighborIds.add(d.id);
+
+    nodeSel.classed("dimmed", nd => !neighborIds.has(nd.id));
+
+    linkSel
+      .classed("highlighted", l => {
+        const sid = typeof l.source === "object" ? l.source.id : l.source;
+        const tid = typeof l.target === "object" ? l.target.id : l.target;
+        return sid === d.id || tid === d.id;
+      })
+      .attr("marker-end", l => {
+        const sid = typeof l.source === "object" ? l.source.id : l.source;
+        const tid = typeof l.target === "object" ? l.target.id : l.target;
+        return (sid === d.id || tid === d.id) ? "url(#arrow-hi)" : "url(#arrow-normal)";
+      });
+
+    // Tooltip content
+    tooltip.innerHTML = `
+      <div class="mod-name">${d.label.replace("\n", " ")}</div>
+      <div class="mod-path">${d.path}</div>
+      <div class="mod-desc">${d.desc}</div>
+    `;
+    tooltip.classList.add("visible");
+    moveTooltip(event);
+  })
+  .on("mousemove", moveTooltip)
+  .on("mouseout", function() {
+    nodeSel.classed("dimmed", false);
+    linkSel.classed("highlighted", false)
+      .attr("marker-end", "url(#arrow-normal)");
+    tooltip.classList.remove("visible");
+  });
+
+function moveTooltip(event) {
+  const tw = 290, th = 180;
+  let x = event.clientX + 16;
+  let y = event.clientY + 16;
+  if (x + tw > window.innerWidth)  x = event.clientX - tw - 16;
+  if (y + th > window.innerHeight) y = event.clientY - th - 16;
+  tooltip.style.left = x + "px";
+  tooltip.style.top  = y + "px";
+}
+
+// ─── SIMULATION TICK ─────────────────────────────────────────────────────────
+
+simulation.on("tick", () => {
+  linkSel
+    .attr("x1", d => d.source.x)
+    .attr("y1", d => d.source.y)
+    .attr("x2", d => {
+      const dx = d.target.x - d.source.x;
+      const dy = d.target.y - d.source.y;
+      const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+      return d.target.x - (dx / dist) * (d.target.r + 2);
+    })
+    .attr("y2", d => {
+      const dx = d.target.x - d.source.x;
+      const dy = d.target.y - d.source.y;
+      const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+      return d.target.y - (dy / dist) * (d.target.r + 2);
+    });
+
+  nodeSel.attr("transform", d => `translate(${d.x},${d.y})`);
+});
+
+// ─── DRAG ────────────────────────────────────────────────────────────────────
+
+function dragstarted(event, d) {
+  if (!event.active) simulation.alphaTarget(0.3).restart();
+  d.fx = d.x; d.fy = d.y;
+}
+function dragged(event, d) {
+  d.fx = event.x; d.fy = event.y;
+}
+function dragended(event, d) {
+  if (!event.active) simulation.alphaTarget(0);
+  d.fx = null; d.fy = null;
+}
+
+// No zoom-to-fit needed: forceCenter(W/2, H/2) keeps nodes visible in the
+// viewport from the start. The simulation.on("end") approach was unreliable
+// because clientWidth/Height are 0 before the first paint.
+</script>
+</body>
+</html>
